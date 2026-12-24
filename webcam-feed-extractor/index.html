@@ -227,7 +227,7 @@
         <li>It finds feeds that are written in the HTML: <code>&lt;video&gt;</code> and <code>&lt;source&gt;</code> tags, links, inline scripts and JSON (including escaped addresses), in the page itself and up to two levels of iframes.</li>
         <li>It will miss feeds that a script builds or requests only when the player starts, and feeds listed only in a separate JavaScript file. The proxy does not run the page's scripts. The one exception is the ipcamlive.com player, whose stream address is worked out from its settings; that address changes when the camera restarts.</li>
         <li>Feeds with a token in the address may be found but stop working after a short time. YouTube and similar embeds are not HLS feeds and are skipped.</li>
-        <li><em>Playlist OK</em> means your browser fetched the address and got an HLS playlist. Addresses it could not read are listed separately as not verified: the camera may be offline, a relative address may have been resolved wrongly, or the server may block other sites from reading it.</li>
+        <li><em>Playlist OK</em> means your browser fetched the address and got an HLS playlist. Addresses it could not read are listed separately as not verified: the camera may be offline, a relative address may have been resolved wrongly, or the server may block other sites from reading it. Only the first 20 addresses are checked, and addresses on private networks are never checked.</li>
         <li>The free proxy allows a limited number of requests per minute. If a scan fails, wait a minute and try again.</li>
       </ul>
     </section>
@@ -238,7 +238,10 @@ const PROXY = "https://r.jina.ai/";
 const MAX_FRAMES = 8;
 const MAX_DEPTH = 2;
 const SKIP_HOSTS = /(^|\.)(facebook\.com|google\.com|youtube\.com|youtube-nocookie\.com|youtu\.be|twitter\.com|x\.com|instagram\.com|vimeo\.com|doubleclick\.net|googlesyndication\.com|googletagmanager\.com|addthis\.com|disqus\.com)$/i;
-const M3U8_PATTERN = /[\w\-.~%\/:@+]*\.m3u8(?:\?[\w\-.~%\/:@+=&,;!*]*)?/gi;
+const MAX_CHECKS = 20;
+// The lookbehind makes each run of address characters match from its start
+// only, so a long run with no .m3u8 in it (inline base64) is scanned once.
+const M3U8_PATTERN = /(?<![\w\-.~%\/:@+])[\w\-.~%\/:@+]*\.m3u8(?:\?[\w\-.~%\/:@+=&,;!*]*)?/gi;
 
 const form = document.getElementById("lookupForm");
 const input = document.getElementById("pageUrl");
@@ -273,18 +276,33 @@ const parsePageUrl = (raw) => {
       return null;
     }
     url.hash = "";
+    url.username = "";
+    url.password = "";
     return url.toString();
   } catch {
     return null;
   }
 };
 
+// Loopback, private-range, link-local and single-label hosts. A scanned page
+// must not be able to point this browser at the visitor's own network.
+const isPrivateHost = (hostname) => {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host.includes(":")) {
+    return /^(::|::1|::ffff:.*|f[cd][0-9a-f]{2}:.*|fe[89ab][0-9a-f]:.*)$/.test(host);
+  }
+  return !host.includes(".")
+    || /\.(local|localhost|internal|lan|home|corp|intranet)$/.test(host)
+    || /^(0|10|127)\.|^169\.254\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\.|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host);
+};
+
 // The proxy returns Markdown unless asked for HTML. Embedded players often
-// refuse to serve without a Referer, so iframes are fetched with the parent's.
+// refuse to serve without a Referer, so iframes are fetched with the parent's
+// origin only, which is what a browser sends to another site by default.
 const fetchHtml = async (url, referer) => {
   const headers = { "X-Return-Format": "html" };
   if (referer) {
-    headers["X-Referer"] = referer;
+    headers["X-Referer"] = `${new URL(referer).origin}/`;
   }
   const response = await fetch(PROXY + url, { headers, signal: AbortSignal.timeout(60000) });
   if (!response.ok) {
@@ -385,7 +403,7 @@ const parsePage = (html, pageUrl) => {
 const scanPage = async (pageUrl) => {
   const feeds = new Map();
   const seen = new Set([pageUrl]);
-  const stats = { frames: 0, failed: 0, skipped: 0 };
+  const stats = { frames: 0, failed: 0, limited: 0, skipped: 0 };
 
   const scan = async (url, referer, depth) => {
     const html = await fetchHtml(url, referer);
@@ -409,6 +427,7 @@ const scanPage = async (pageUrl) => {
     stats.frames += frames.length;
     await Promise.all(frames.map((frame) => scan(frame, url, depth + 1).catch((error) => {
       stats.failed += 1;
+      stats.limited += error.status === 429 ? 1 : 0;
       console.warn("Iframe scan failed", frame, error);
     })));
   };
@@ -419,7 +438,12 @@ const scanPage = async (pageUrl) => {
 
 const isPlaylist = async (url) => {
   try {
-    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    const response = await fetch(url, {
+      cache: "no-store",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      signal: AbortSignal.timeout(10000)
+    });
     return response.ok && (await response.text()).trimStart().startsWith("#EXTM3U");
   } catch {
     return false;
@@ -461,7 +485,7 @@ const renderFeed = (feed) => {
 
   const check = document.createElement("span");
   check.className = feed.ok ? "tag ok" : "tag";
-  check.textContent = feed.ok ? "Playlist OK" : "Not verified";
+  check.textContent = feed.ok ? "Playlist OK" : feed.note || "Not verified";
 
   const where = document.createElement("span");
   where.className = "tag";
@@ -496,6 +520,9 @@ const describeScan = (stats) => {
   const parts = [`Scanned the page and ${plural(stats.frames, "iframe")}.`];
   if (stats.failed) {
     parts.push(`${plural(stats.failed, "iframe")} could not be loaded.`);
+  }
+  if (stats.limited) {
+    parts.push("The proxy is rate limiting requests, so a feed may have been missed. Wait a minute and try again.");
   }
   if (stats.skipped) {
     parts.push(`Skipped ${plural(stats.skipped, "embed")} from YouTube, social or map sites.`);
@@ -550,7 +577,17 @@ form.addEventListener("submit", async (event) => {
     }
 
     setStatus(`Found ${plural(feeds.size, "possible feed")}. Checking each one...`);
+    const pageHost = new URL(pageUrl).hostname;
+    let checksLeft = MAX_CHECKS;
     const checked = await Promise.all([...feeds].map(async ([url, where]) => {
+      const host = new URL(url).hostname;
+      if (host !== pageHost && isPrivateHost(host)) {
+        return { url, where, ok: false, note: "Not checked: private address" };
+      }
+      if (checksLeft <= 0) {
+        return { url, where, ok: false, note: "Not checked: over the limit" };
+      }
+      checksLeft -= 1;
       const working = await checkFeed(url);
       return { url: working || url, where, ok: Boolean(working) };
     }));
