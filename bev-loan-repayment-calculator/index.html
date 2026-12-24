@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Calculate six equal repayments for a UK employer BEV loan car, including salary-sacrifice savings and company-car BIK tax.">
   <title>UK BEV Loan Car Repayment Calculator</title>
+  <!--
+    UK BEV loan car repayment calculator
+    For an employee who takes a six-month salary-sacrifice electric loan car and
+    lets someone else use it. Enter the car's P11D value, the gross monthly loan
+    rate, your marginal Income Tax and employee NI rates and the start date.
+    Repayment = gross rate x (1 - tax - NI) + P11D x BIK rate x tax / 12, with
+    the BIK rate split by day in a month that crosses 6 April, charged as six
+    equal payments rounded to the penny. Client-side only; nothing is stored.
+  -->
   <style>*{box-sizing:border-box}</style>
   <style>
     :root {
@@ -445,6 +454,10 @@
       font-weight: 800;
     }
 
+    .rounding-note {
+      margin: 14px 0 0;
+    }
+
     .crossing-note {
       display: none;
       margin: 22px 0 0;
@@ -462,7 +475,7 @@
 
     .error {
       display: none;
-      margin: 0;
+      margin: 27px 31px 31px;
       padding: 17px;
       border-radius: 12px;
       color: #7b2c17;
@@ -651,6 +664,10 @@
         padding: 21px;
       }
 
+      .error {
+        margin: 21px;
+      }
+
       .field-row,
       .primary-stats {
         grid-template-columns: 1fr;
@@ -712,7 +729,7 @@
             <label for="p11d-value">Vehicle value including mandatory options</label>
             <div class="input-wrap">
               <span class="input-prefix" aria-hidden="true">£</span>
-              <input class="has-prefix" id="p11d-value" name="p11d-value" type="number" min="0" step="0.01" value="76765" inputmode="decimal" required>
+              <input class="has-prefix" id="p11d-value" name="p11d-value" type="number" min="0.01" max="10000000" step="0.01" value="76765" inputmode="decimal" required>
             </div>
             <span class="hint">The vehicle’s P11D value used for company-car tax.</span>
           </div>
@@ -721,7 +738,7 @@
             <label for="gross-rate">Gross monthly loan rate</label>
             <div class="input-wrap">
               <span class="input-prefix" aria-hidden="true">£</span>
-              <input class="has-prefix" id="gross-rate" name="gross-rate" type="number" min="0" step="0.01" value="549.99" inputmode="decimal" required>
+              <input class="has-prefix" id="gross-rate" name="gross-rate" type="number" min="0.01" max="100000" step="0.01" value="549.99" inputmode="decimal" required>
             </div>
           </div>
 
@@ -746,7 +763,7 @@
           <div class="field">
             <label for="start-date">Loan start date</label>
             <input id="start-date" name="start-date" type="date" min="2025-04-06" max="2029-10-06" required>
-            <span class="hint">Available EV BIK rates cover 6 April 2025 to 5 April 2030.</span>
+            <span class="hint">Available EV BIK rates cover 6 April 2025 to 5 April 2030, so the latest start date is 6 October 2029.</span>
           </div>
 
           <div class="duration" aria-label="Loan duration">
@@ -814,17 +831,16 @@
               </div>
             </dl>
 
+            <p class="hint rounding-note">Each line is rounded to the penny, so the lines can differ from the repayment by 1p.</p>
             <p class="crossing-note" id="crossing-note"></p>
           </div>
         </div>
-        <div class="results-body">
-          <p class="error" id="error" role="alert"></p>
-        </div>
+        <p class="error" id="error" role="alert"></p>
       </section>
     </section>
 
     <section class="shell">
-      <details class="panel details-panel">
+      <details class="panel details-panel" id="details">
         <summary>See the month-by-month calculation</summary>
         <div class="details-content">
           <div class="rate-summary" id="rate-summary"></div>
@@ -885,6 +901,11 @@ const taxYearRates = [
   { name: "2029–30", start: "2029-04-06", end: "2030-04-05", rate: 0.09 }
 ];
 
+const earliestStart = taxYearRates[0].start;
+const latestStart = "2029-10-06";
+const maxP11dValue = 10000000;
+const maxGrossRate = 100000;
+
 const elements = {
   form: document.querySelector("#calculator"),
   vehicleName: document.querySelector("#vehicle-name"),
@@ -894,6 +915,7 @@ const elements = {
   niRate: document.querySelector("#ni-rate"),
   startDate: document.querySelector("#start-date"),
   results: document.querySelector("#results"),
+  details: document.querySelector("#details"),
   error: document.querySelector("#error"),
   monthlyRepayment: document.querySelector("#monthly-repayment"),
   totalRepayment: document.querySelector("#total-repayment"),
@@ -993,12 +1015,14 @@ function formatRate(rate) {
 
 function setError(message) {
   elements.results.hidden = true;
+  elements.details.hidden = true;
   elements.error.textContent = message;
   elements.error.classList.add("is-visible");
 }
 
 function clearError() {
   elements.results.hidden = false;
+  elements.details.hidden = false;
   elements.error.textContent = "";
   elements.error.classList.remove("is-visible");
 }
@@ -1017,17 +1041,26 @@ function calculate() {
     setError("Enter the vehicle value, monthly loan rate, NI rate and loan start date to see your estimate.");
     return;
   }
-  if (p11dValue < 0 || grossRate < 0 || niRate < 0 || niRate > 1) {
-    setError("Enter positive amounts and an employee NI rate between 0% and 100%.");
+  if (p11dValue <= 0 || grossRate <= 0) {
+    setError("Enter a vehicle value and a monthly loan rate above zero.");
+    return;
+  }
+  if (p11dValue > maxP11dValue || grossRate > maxGrossRate) {
+    setError(`Check the amounts: the vehicle value can be up to ${formatCurrency(maxP11dValue)} and the monthly loan rate up to ${formatCurrency(maxGrossRate)}.`);
+    return;
+  }
+  if (niRate < 0 || taxRate + niRate > 1) {
+    setError(`Enter an employee NI rate between 0% and ${formatRate(1 - taxRate)}, so Income Tax and NI together stay within 100%.`);
+    return;
+  }
+  // ISO dates sort as text; this also keeps the day-by-day loops below in range.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startValue) || startValue < earliestStart || startValue > latestStart) {
+    setError("Choose a start date from 6 April 2025 to 6 October 2029, so the six-month loan ends by 5 April 2030.");
     return;
   }
 
   const start = parseDate(startValue);
   const loanEnd = addDays(addMonths(start, 6), -1);
-  if (!rateForDate(start) || !rateForDate(loanEnd)) {
-    setError("Choose a six-month loan fully within 6 April 2025 to 5 April 2030.");
-    return;
-  }
 
   try {
     const incomeTaxSaving = grossRate * taxRate;
@@ -1090,8 +1123,8 @@ function calculate() {
 function setDefaultDate() {
   const today = new Date();
   const todayUtc = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
-  const earliest = parseDate("2025-04-06");
-  const latest = parseDate("2029-10-06");
+  const earliest = parseDate(earliestStart);
+  const latest = parseDate(latestStart);
   const safeDate = todayUtc < earliest ? earliest : todayUtc > latest ? latest : todayUtc;
   elements.startDate.value = toDateInputValue(safeDate);
 }
