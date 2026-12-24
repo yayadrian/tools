@@ -4,6 +4,11 @@
     "name": "Workflow to GPX",
     "description": "Convert JSON location tracks into GPX files you can open in mapping apps."
   },
+  "bev-loan-repayment-calculator": {
+    "icon": "🚙",
+    "name": "BEV Loan Repayment Calculator",
+    "description": "Work out six fair monthly repayments for a UK salary-sacrifice electric loan car, tax and BIK included."
+  },
   "central-circle": {
     "icon": "🎯",
     "name": "Central Circle",
