@@ -399,6 +399,8 @@
     }
 
     .vehicle-line strong {
+      min-width: 0;
+      overflow-wrap: anywhere;
       text-align: right;
     }
 
@@ -609,6 +611,10 @@
       line-height: 1.65;
     }
 
+    .info-card p + p {
+      margin-top: 10px;
+    }
+
     .info-card ul {
       columns: 2;
       padding-left: 18px;
@@ -708,7 +714,7 @@
     <section class="hero shell" aria-labelledby="page-title">
       <div>
         <h1 id="page-title">BEV loan car <span class="hero-accent">repayment calculator.</span></h1>
-        <p class="lede">Work out the six equal monthly payments the person using the car should make, covering your real salary-sacrifice cost and company-car tax — no more, no less.</p>
+        <p class="lede">Work out the six equal monthly payments the person using the car should make, covering your take-home-pay cost of the salary sacrifice and the company-car tax on top.</p>
       </div>
       <p class="hero-note"><strong>Why not repay the gross loan rate?</strong>Salary sacrifice reduces your Income Tax and employee National Insurance. This calculator starts with the take-home-pay cost, then adds the BIK tax you remain liable for.</p>
     </section>
@@ -722,7 +728,7 @@
         <div class="fields">
           <div class="field">
             <label for="vehicle-name">Vehicle name</label>
-            <input id="vehicle-name" name="vehicle-name" type="text" value="Example electric car" autocomplete="off">
+            <input id="vehicle-name" name="vehicle-name" type="text" value="Example electric car" maxlength="80" autocomplete="off">
           </div>
 
           <div class="field">
@@ -750,6 +756,7 @@
                 <option value="0.40" selected>40%</option>
                 <option value="0.45">45%</option>
               </select>
+              <span class="hint">England, Wales and Northern Ireland bands. Scottish rates are not supported.</span>
             </div>
             <div class="field">
               <label for="ni-rate">Employee NI rate</label>
@@ -757,6 +764,7 @@
                 <input class="has-suffix" id="ni-rate" name="ni-rate" type="number" min="0" max="100" step="0.1" value="2" inputmode="decimal" required>
                 <span class="input-suffix" aria-hidden="true">%</span>
               </div>
+              <span class="hint">Reset to 8% or 2% when you change the tax rate.</span>
             </div>
           </div>
 
@@ -778,7 +786,7 @@
           <div class="result-hero">
             <div class="result-eyebrow">Amount the car user should repay you</div>
             <div class="amount"><span id="monthly-repayment">£0.00</span><span class="per-month"> / month</span></div>
-            <p class="neutral-copy">This estimated amount leaves you financially neutral.</p>
+            <p class="neutral-copy">An estimate of what the loan costs you, based on the rates entered. See what is not included below.</p>
             <div class="primary-stats">
               <div class="primary-stat">
                 <span>Number of payments</span>
@@ -868,6 +876,8 @@
         </article>
         <article class="info-card">
           <h3>Not included</h3>
+          <p>These change your real cost, so the true figure can be lower or higher than shown. The sacrifice saves more than the marginal rate above if you repay a student loan, lose Personal Allowance between £100,000 and £125,140, or pay the Child Benefit charge. Pension contributions based on reduced pay, and Scottish Income Tax rates, are also ignored.</p>
+          <p>Running costs are for you both to settle separately:</p>
           <ul>
             <li>Charging</li>
             <li>Insurance</li>
@@ -877,11 +887,6 @@
             <li>Changeover fees</li>
             <li>Damage</li>
             <li>Excess mileage</li>
-            <li>Pension effects</li>
-            <li>Student loans</li>
-            <li>Allowance taper</li>
-            <li>Child Benefit</li>
-            <li>Employer NI</li>
           </ul>
         </article>
       </div>
@@ -1006,7 +1011,7 @@ function roundToPence(value) {
 }
 
 function formatCurrency(value) {
-  return currency.format(roundToPence(value));
+  return currency.format(roundToPence(value) + 0);
 }
 
 function formatRate(rate) {
