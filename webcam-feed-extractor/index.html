@@ -4,337 +4,568 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Webcam Feed Extractor</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      color-scheme: light;
-      --bg: #f5f7fb;
-      --card: #ffffff;
-      --primary: #2155f5;
-      --text: #101828;
-      --muted: #667085;
-      --border: #e4e7ec;
-      --success: #12b76a;
-    }
+  <!--
+    Webcam Feed Extractor: paste a webcam page URL and list the HLS (.m3u8)
+    stream URLs found in that page and the players it embeds in iframes.
+    Pages are fetched through the public r.jina.ai reader proxy, because a
+    browser cannot read another site's HTML directly. No backend of its own.
+  -->
+  <style>*{box-sizing:border-box}
+  :root {
+    color-scheme: light;
+    --bg: #f5f7fb;
+    --card: #fff;
+    --primary: #2155f5;
+    --text: #101828;
+    --muted: #5b6577;
+    --border: #d9dee7;
+    --ok: #087443;
+    --bad: #b42318;
+  }
 
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
+  body {
+    margin: 0;
+    padding: 32px 16px;
+    font-family: Helvetica, system-ui, -apple-system, sans-serif;
+    line-height: 1.5;
+    background: var(--bg);
+    color: var(--text);
+  }
 
-    body {
-      font-family: "Inter", system-ui, -apple-system, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      padding: 32px 16px;
-      display: flex;
-      justify-content: center;
-    }
+  main {
+    max-width: 860px;
+    margin: 0 auto;
+  }
 
-    .container {
-      width: min(900px, 100%);
-    }
+  h1 {
+    margin: 0 0 8px;
+    font-size: 1.9rem;
+  }
 
-    header {
-      margin-bottom: 24px;
-    }
+  h2 {
+    margin: 0 0 8px;
+    font-size: 1rem;
+  }
 
-    h1 {
-      font-size: clamp(2rem, 3vw, 2.6rem);
-      font-weight: 700;
-      margin-bottom: 12px;
-    }
+  p {
+    margin: 0 0 12px;
+    color: var(--muted);
+  }
 
-    p {
-      color: var(--muted);
-      line-height: 1.6;
-    }
+  .card {
+    margin-top: 20px;
+    padding: 20px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+  }
 
-    .card {
-      background: var(--card);
-      border-radius: 20px;
-      border: 1px solid var(--border);
-      padding: 24px;
-      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.08);
-    }
+  label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 700;
+  }
 
-    form {
-      display: grid;
-      grid-template-columns: 1fr auto;
-      gap: 12px;
-      margin-top: 16px;
-    }
+  form {
+    display: flex;
+    gap: 10px;
+  }
 
-    label {
-      font-weight: 600;
-      margin-bottom: 8px;
-      display: block;
-    }
+  input {
+    flex: 1;
+    min-width: 0;
+    padding: 11px 12px;
+    font: inherit;
+    font-size: 16px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
 
-    input[type="url"] {
-      padding: 12px 14px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      font-size: 1rem;
-      width: 100%;
-    }
+  button {
+    padding: 11px 16px;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    color: #fff;
+    background: var(--primary);
+    border: 0;
+    border-radius: 10px;
+    cursor: pointer;
+  }
 
-    button {
-      padding: 12px 18px;
-      border-radius: 12px;
-      border: none;
-      background: var(--primary);
-      color: white;
-      font-weight: 600;
-      cursor: pointer;
-      transition: transform 0.15s ease, box-shadow 0.2s ease;
-    }
+  button:disabled {
+    background: #98a2b3;
+    cursor: not-allowed;
+  }
 
-    button:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 10px 18px rgba(33, 85, 245, 0.2);
-    }
+  button.small {
+    padding: 6px 12px;
+    font-size: 14px;
+    color: var(--primary);
+    background: #eef2ff;
+  }
 
-    button:disabled {
-      cursor: not-allowed;
-      background: #98a2b3;
-      box-shadow: none;
-      transform: none;
-    }
+  .status {
+    min-height: 1.5em;
+    margin: 16px 0 0;
+    font-weight: 700;
+    color: var(--muted);
+  }
 
-    .helper {
-      margin-top: 16px;
-      background: #f0f4ff;
-      padding: 14px 16px;
-      border-radius: 12px;
-      font-size: 0.95rem;
-    }
+  .status.ok { color: var(--ok); }
+  .status.bad { color: var(--bad); }
 
-    .results {
-      margin-top: 24px;
-      display: grid;
-      gap: 12px;
-    }
+  .detail {
+    margin: 4px 0 0;
+    font-size: 0.92rem;
+  }
 
-    .result-item {
-      padding: 14px 16px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      background: #fbfcff;
-    }
+  .results {
+    display: grid;
+    gap: 10px;
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+  }
 
-    .result-item a {
-      color: var(--primary);
-      text-decoration: none;
-      word-break: break-all;
-    }
+  .results li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
 
-    .tag {
-      font-size: 0.8rem;
-      background: #eef4ff;
-      color: #1d3ed1;
-      padding: 4px 8px;
-      border-radius: 999px;
-      font-weight: 600;
-    }
+  .results a {
+    flex: 1 1 320px;
+    min-width: 0;
+    color: var(--primary);
+    font-family: ui-monospace, Menlo, monospace;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
 
-    .status {
-      margin-top: 16px;
-      color: var(--muted);
-    }
+  .tag {
+    padding: 3px 9px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    border-radius: 999px;
+    background: #eef0f4;
+    color: var(--muted);
+  }
 
-    .status.success {
-      color: var(--success);
-      font-weight: 600;
-    }
+  .tag.ok {
+    background: #e3f6ec;
+    color: var(--ok);
+  }
 
-    .status.error {
-      color: #b42318;
-      font-weight: 600;
-    }
+  details {
+    margin-top: 14px;
+  }
 
-    @media (max-width: 720px) {
-      form {
-        grid-template-columns: 1fr;
-      }
+  summary {
+    color: var(--muted);
+    cursor: pointer;
+  }
 
-      button {
-        width: 100%;
-      }
+  .notes {
+    font-size: 0.92rem;
+  }
 
-      .result-item {
-        flex-direction: column;
-        align-items: flex-start;
-      }
-    }
+  .notes ul {
+    margin: 0;
+    padding-left: 20px;
+    color: var(--muted);
+  }
+
+  .notes li { margin-bottom: 6px; }
+
+  @media (max-width: 560px) {
+    form { flex-direction: column; }
+    .results a { flex-basis: 100%; }
+  }
   </style>
 </head>
 <body>
-  <div class="container">
-    <header>
-      <h1>Webcam Feed Extractor</h1>
-      <p>Paste a webcam page URL and this tool will scan the HTML (including embedded iframes) to find any <strong>.m3u8</strong> HLS streams.</p>
-    </header>
+  <main>
+    <h1>Webcam Feed Extractor</h1>
+    <p>Paste the address of a page that shows a live webcam. This tool looks through that page, and the players it embeds in iframes, for HLS stream addresses ending in <strong>.m3u8</strong>, then checks whether each one really answers as a playlist.</p>
 
     <section class="card">
       <label for="pageUrl">Webcam page URL</label>
-      <form id="lookupForm">
+      <form id="lookupForm" novalidate>
         <input
           id="pageUrl"
           name="pageUrl"
-          type="url"
+          type="text"
+          inputmode="url"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
           placeholder="https://www.camsecure.co.uk/swanage_lifeboat_webcam.html"
-          required
         >
         <button type="submit" id="lookupButton">Find feeds</button>
       </form>
-      <div class="helper">
-        Tip: The extractor uses a read-only fetch proxy to bypass CORS. It only searches the HTML for direct links to <code>.m3u8</code> files.
+      <p id="status" class="status" aria-live="polite"></p>
+      <p id="detail" class="detail"></p>
+      <div aria-live="polite">
+        <ul id="results" class="results"></ul>
+        <details id="unverified" hidden>
+          <summary id="unverifiedSummary"></summary>
+          <ul id="unverifiedList" class="results"></ul>
+        </details>
       </div>
-      <div id="status" class="status"></div>
-      <div id="results" class="results"></div>
+      <p><button type="button" id="copyAll" class="small" hidden>Copy all working feeds</button></p>
     </section>
-  </div>
 
-  <script>
-    const form = document.getElementById("lookupForm");
-    const pageUrlInput = document.getElementById("pageUrl");
-    const statusEl = document.getElementById("status");
-    const resultsEl = document.getElementById("results");
-    const buttonEl = document.getElementById("lookupButton");
+    <section class="card notes">
+      <h2>What it can and cannot find</h2>
+      <ul>
+        <li><strong>The address you type is sent to a third party.</strong> A browser cannot read another site's HTML, so the page and its iframes are fetched through the public <a href="https://jina.ai/reader/">Jina Reader</a> proxy (r.jina.ai), which downloads them and hands back the HTML. Do not paste private or logged-in addresses.</li>
+        <li>It finds feeds that are written in the HTML: <code>&lt;video&gt;</code> and <code>&lt;source&gt;</code> tags, links, inline scripts and JSON (including escaped addresses), in the page itself and up to two levels of iframes.</li>
+        <li>It will miss feeds that a script builds or requests only when the player starts, and feeds listed only in a separate JavaScript file. The proxy does not run the page's scripts. The one exception is the ipcamlive.com player, whose stream address is worked out from its settings; that address changes when the camera restarts.</li>
+        <li>Feeds with a token in the address may be found but stop working after a short time. YouTube and similar embeds are not HLS feeds and are skipped.</li>
+        <li><em>Playlist OK</em> means your browser fetched the address and got an HLS playlist. Addresses it could not read are listed separately as not verified: the camera may be offline, a relative address may have been resolved wrongly, or the server may block other sites from reading it.</li>
+        <li>The free proxy allows a limited number of requests per minute. If a scan fails, wait a minute and try again.</li>
+      </ul>
+    </section>
+  </main>
 
-    const proxyUrl = (url) => `https://r.jina.ai/http://${url.replace(/^https?:\/\//, "")}`;
+<script type="module">
+const PROXY = "https://r.jina.ai/";
+const MAX_FRAMES = 8;
+const MAX_DEPTH = 2;
+const SKIP_HOSTS = /(^|\.)(facebook\.com|google\.com|youtube\.com|youtube-nocookie\.com|youtu\.be|twitter\.com|x\.com|instagram\.com|vimeo\.com|doubleclick\.net|googlesyndication\.com|googletagmanager\.com|addthis\.com|disqus\.com)$/i;
+const M3U8_PATTERN = /[\w\-.~%\/:@+]*\.m3u8(?:\?[\w\-.~%\/:@+=&,;!*]*)?/gi;
 
-    const normalizeUrls = (urls, baseUrl) => {
-      const resolved = urls.map((url) => {
-        try {
-          return new URL(url, baseUrl).toString();
-        } catch (error) {
-          return null;
-        }
-      });
-      return [...new Set(resolved.filter(Boolean))];
-    };
+const form = document.getElementById("lookupForm");
+const input = document.getElementById("pageUrl");
+const statusEl = document.getElementById("status");
+const detailEl = document.getElementById("detail");
+const resultsEl = document.getElementById("results");
+const buttonEl = document.getElementById("lookupButton");
+const copyAllEl = document.getElementById("copyAll");
+const unverifiedEl = document.getElementById("unverified");
+const unverifiedSummaryEl = document.getElementById("unverifiedSummary");
+const unverifiedListEl = document.getElementById("unverifiedList");
 
-    const extractM3u8Links = (html, baseUrl) => {
-      const links = [];
-      const regex = /https?:\/\/[^\s"'<>]+?\.m3u8(?:\?[^\s"'<>]+)?/gi;
-      const matches = html.match(regex) || [];
-      links.push(...matches);
+let foundUrls = [];
 
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(html, "text/html");
-      const attrs = ["src", "href", "data-src", "data-href"];
-      doc.querySelectorAll("*" ).forEach((node) => {
-        attrs.forEach((attr) => {
-          const value = node.getAttribute(attr);
-          if (value && value.includes(".m3u8")) {
-            links.push(value);
-          }
-        });
-      });
+const setStatus = (text, kind = "", detail = "") => {
+  statusEl.textContent = text;
+  statusEl.className = `status ${kind}`.trim();
+  detailEl.textContent = detail;
+};
 
-      return normalizeUrls(links, baseUrl);
-    };
+const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
 
-    const extractIframeSources = (html, baseUrl) => {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(html, "text/html");
-      const sources = Array.from(doc.querySelectorAll("iframe[src]"))
-        .map((iframe) => iframe.getAttribute("src"))
-        .filter(Boolean);
-      return normalizeUrls(sources, baseUrl);
-    };
+// Accepts "example.com/cam" as well as full addresses; returns null for junk.
+const parsePageUrl = (raw) => {
+  const text = raw.trim();
+  if (!text || /\s/.test(text)) {
+    return null;
+  }
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+    if (!/^https?:$/.test(url.protocol) || !url.hostname.includes(".")) {
+      return null;
+    }
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return null;
+  }
+};
 
-    const renderResults = (links) => {
-      resultsEl.innerHTML = "";
-      if (links.length === 0) {
-        statusEl.textContent = "No .m3u8 feeds found in the page HTML.";
-        statusEl.className = "status error";
+// The proxy returns Markdown unless asked for HTML. Embedded players often
+// refuse to serve without a Referer, so iframes are fetched with the parent's.
+const fetchHtml = async (url, referer) => {
+  const headers = { "X-Return-Format": "html" };
+  if (referer) {
+    headers["X-Referer"] = referer;
+  }
+  const response = await fetch(PROXY + url, { headers, signal: AbortSignal.timeout(60000) });
+  if (!response.ok) {
+    const error = new Error(`Proxy answered ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
+  return response.text();
+};
+
+const safeDecode = (text) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
+// Undo the escaping used inside inline scripts, JSON and query strings so
+// that one pattern can find every .m3u8 reference.
+const unescapeText = (text) => text
+  .replace(/\\u002f/gi, "/")
+  .replace(/\\u0026/gi, "&")
+  .replace(/\\\//g, "/")
+  .replace(/&amp;/gi, "&")
+  .replace(/https?%3A%2F%2F[^\s"'<>&\\]+/gi, safeDecode);
+
+const extractFeeds = (html, baseUrl) => {
+  const feeds = new Set();
+  for (let candidate of unescapeText(html).match(M3U8_PATTERN) || []) {
+    const lastScheme = candidate.search(/https?:\/\/(?!.*https?:\/\/)/i);
+    if (lastScheme > 0) {
+      candidate = candidate.slice(lastScheme);
+    }
+    candidate = candidate.replace(/[.,;:!*]+$/, "");
+    const path = candidate.split("?")[0];
+    if (/(^|\/)\.m3u8$/i.test(path) || /^[a-z]+:(?!\/\/)/i.test(candidate)) {
+      continue;
+    }
+    try {
+      const resolved = new URL(candidate, baseUrl);
+      if (/^https?:$/.test(resolved.protocol)) {
+        feeds.add(resolved.toString());
+      }
+    } catch {
+      // Not a usable address.
+    }
+  }
+  return [...feeds];
+};
+
+// The ipcamlive.com player never prints its feed, only the parts it is built
+// from: var address = 'http://s1.ipcamlive.com/'; var streamid = '...';
+const extractIpcamliveFeed = (html) => {
+  const address = html.match(/var\s+address\s*=\s*'(https?:\/\/[\w.-]*ipcamlive\.com\/)'/i);
+  const streamId = html.match(/var\s+streamid\s*=\s*'(\w+)'/i);
+  return address && streamId ? [`${address[1]}streams/${streamId[1]}/stream.m3u8`] : [];
+};
+
+const parsePage = (html, pageUrl) => {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  let baseUrl = pageUrl;
+  try {
+    const baseHref = doc.querySelector("base[href]")?.getAttribute("href");
+    baseUrl = baseHref ? new URL(baseHref, pageUrl).toString() : pageUrl;
+  } catch {
+    baseUrl = pageUrl;
+  }
+
+  const frames = new Set();
+  let skipped = 0;
+  doc.querySelectorAll("iframe, frame, embed").forEach((node) => {
+    const src = node.getAttribute("src") || node.getAttribute("data-src");
+    if (!src) {
+      return;
+    }
+    try {
+      const frameUrl = new URL(src, baseUrl);
+      if (!/^https?:$/.test(frameUrl.protocol)) {
         return;
       }
-
-      statusEl.textContent = `Found ${links.length} feed${links.length > 1 ? "s" : ""}.`;
-      statusEl.className = "status success";
-
-      links.forEach((link, index) => {
-        const item = document.createElement("div");
-        item.className = "result-item";
-        const anchor = document.createElement("a");
-        anchor.href = link;
-        anchor.textContent = link;
-        anchor.target = "_blank";
-        anchor.rel = "noopener";
-
-        const tag = document.createElement("span");
-        tag.className = "tag";
-        tag.textContent = index === 0 ? "Primary" : "Alternate";
-
-        item.append(anchor, tag);
-        resultsEl.appendChild(item);
-      });
-    };
-
-    const setLoading = (isLoading) => {
-      buttonEl.disabled = isLoading;
-      buttonEl.textContent = isLoading ? "Scanning..." : "Find feeds";
-    };
-
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const pageUrl = pageUrlInput.value.trim();
-
-      if (!pageUrl) {
+      if (SKIP_HOSTS.test(frameUrl.hostname)) {
+        skipped += 1;
         return;
       }
+      frameUrl.hash = "";
+      frames.add(frameUrl.toString());
+    } catch {
+      // Ignore malformed iframe addresses.
+    }
+  });
 
-      statusEl.textContent = "";
-      statusEl.className = "status";
-      resultsEl.innerHTML = "";
-      setLoading(true);
+  const feeds = [...extractFeeds(html, baseUrl), ...extractIpcamliveFeed(html)];
+  return { feeds, frames: [...frames], skipped };
+};
 
-      try {
-        const response = await fetch(proxyUrl(pageUrl));
-        if (!response.ok) {
-          throw new Error("Unable to fetch the page HTML.");
-        }
+// Scans the page, then its iframes concurrently, sharing one fetch budget.
+const scanPage = async (pageUrl) => {
+  const feeds = new Map();
+  const seen = new Set([pageUrl]);
+  const stats = { frames: 0, failed: 0, skipped: 0 };
 
-        const html = await response.text();
-        const directLinks = extractM3u8Links(html, pageUrl);
-        const iframeSources = extractIframeSources(html, pageUrl);
-
-        let iframeLinks = [];
-        for (const iframeUrl of iframeSources) {
-          try {
-            const iframeResponse = await fetch(proxyUrl(iframeUrl));
-            if (!iframeResponse.ok) {
-              continue;
-            }
-            const iframeHtml = await iframeResponse.text();
-            iframeLinks = iframeLinks.concat(extractM3u8Links(iframeHtml, iframeUrl));
-          } catch (error) {
-            console.warn("Iframe fetch failed", iframeUrl, error);
-          }
-        }
-
-        const allLinks = [...new Set([...directLinks, ...iframeLinks])];
-        renderResults(allLinks);
-      } catch (error) {
-        console.error(error);
-        statusEl.textContent = "Something went wrong fetching the page. Please double-check the URL.";
-        statusEl.className = "status error";
-      } finally {
-        setLoading(false);
+  const scan = async (url, referer, depth) => {
+    const html = await fetchHtml(url, referer);
+    const page = parsePage(html, url);
+    stats.skipped += page.skipped;
+    page.feeds.forEach((feed) => {
+      if (!feeds.has(feed)) {
+        feeds.set(feed, depth === 0 ? "in page" : `in iframe ${new URL(url).hostname}`);
       }
     });
-  </script>
+    if (depth >= MAX_DEPTH) {
+      return;
+    }
+    const frames = page.frames.filter((frame) => {
+      if (seen.has(frame) || seen.size > MAX_FRAMES) {
+        return false;
+      }
+      seen.add(frame);
+      return true;
+    });
+    stats.frames += frames.length;
+    await Promise.all(frames.map((frame) => scan(frame, url, depth + 1).catch((error) => {
+      stats.failed += 1;
+      console.warn("Iframe scan failed", frame, error);
+    })));
+  };
+
+  await scan(pageUrl, "", 0);
+  return { feeds, stats };
+};
+
+const isPlaylist = async (url) => {
+  try {
+    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    return response.ok && (await response.text()).trimStart().startsWith("#EXTM3U");
+  } catch {
+    return false;
+  }
+};
+
+// A feed is confirmed only if this browser can read it and it is a playlist.
+// http addresses are tried over https first, since a secure page cannot play
+// or read plain http. Returns the working address, or "" if none.
+const checkFeed = async (url) => {
+  const secure = url.replace(/^http:/i, "https:");
+  if (await isPlaylist(secure)) {
+    return secure;
+  }
+  return secure !== url && await isPlaylist(url) ? url : "";
+};
+
+const copyText = async (text, button) => {
+  const label = button.textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "Copied";
+  } catch {
+    button.textContent = "Copy failed";
+  }
+  setTimeout(() => {
+    button.textContent = label;
+  }, 1500);
+};
+
+const renderFeed = (feed) => {
+  const item = document.createElement("li");
+
+  const link = document.createElement("a");
+  link.href = feed.url;
+  link.textContent = feed.url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+
+  const check = document.createElement("span");
+  check.className = feed.ok ? "tag ok" : "tag";
+  check.textContent = feed.ok ? "Playlist OK" : "Not verified";
+
+  const where = document.createElement("span");
+  where.className = "tag";
+  where.textContent = feed.where;
+
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "small";
+  copy.textContent = "Copy";
+  copy.setAttribute("aria-label", `Copy ${feed.url}`);
+  copy.addEventListener("click", () => copyText(feed.url, copy));
+
+  item.append(link, check, where, copy);
+  return item;
+};
+
+// Working feeds are listed first; the rest go in a collapsed list so a page
+// full of stale or half-built addresses does not bury the useful ones.
+const renderResults = (feeds) => {
+  const working = feeds.filter((feed) => feed.ok);
+  const rest = feeds.filter((feed) => !feed.ok);
+  resultsEl.replaceChildren(...working.map(renderFeed));
+  unverifiedListEl.replaceChildren(...rest.map(renderFeed));
+  unverifiedSummaryEl.textContent = `${plural(rest.length, "address", "addresses")} that could not be verified`;
+  unverifiedEl.hidden = rest.length === 0;
+  unverifiedEl.open = working.length === 0 && rest.length <= 5;
+  foundUrls = working.map((feed) => feed.url);
+  copyAllEl.hidden = working.length < 2;
+};
+
+const describeScan = (stats) => {
+  const parts = [`Scanned the page and ${plural(stats.frames, "iframe")}.`];
+  if (stats.failed) {
+    parts.push(`${plural(stats.failed, "iframe")} could not be loaded.`);
+  }
+  if (stats.skipped) {
+    parts.push(`Skipped ${plural(stats.skipped, "embed")} from YouTube, social or map sites.`);
+  }
+  return parts.join(" ");
+};
+
+const describeError = (error) => {
+  if (error.status === 429) {
+    return "The proxy is rate limiting requests. Wait a minute and try again.";
+  }
+  if (error.status) {
+    return `The proxy could not load that page (HTTP ${error.status}). Check the address, or the site may be blocking the proxy.`;
+  }
+  if (error.name === "TimeoutError") {
+    return "The proxy took too long to load that page. Try again.";
+  }
+  return "Could not reach the proxy. Check your connection and try again.";
+};
+
+copyAllEl.addEventListener("click", () => copyText(foundUrls.join("\n"), copyAllEl));
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  renderResults([]);
+
+  const pageUrl = parsePageUrl(input.value);
+  if (!pageUrl) {
+    setStatus("That does not look like a web address. Paste the full address of the webcam page, for example https://example.com/webcam.", "bad");
+    input.focus();
+    return;
+  }
+
+  buttonEl.disabled = true;
+  buttonEl.textContent = "Scanning...";
+  setStatus("Fetching the page through the proxy. This can take up to a minute.");
+
+  try {
+    // A pasted feed address needs no scan, only the playlist check.
+    if (/\.m3u8$/i.test(new URL(pageUrl).pathname)) {
+      const working = await checkFeed(pageUrl);
+      const ok = Boolean(working);
+      renderResults([{ url: working || pageUrl, ok, where: "pasted" }]);
+      setStatus(ok ? "That address is already a working HLS playlist." : "That address is a feed address, but it could not be read as a playlist from here.", ok ? "ok" : "bad");
+      return;
+    }
+
+    const { feeds, stats } = await scanPage(pageUrl);
+    if (feeds.size === 0) {
+      setStatus("No .m3u8 feeds found in the HTML of that page or its iframes.", "bad", `${describeScan(stats)} The feed may be built by a script when the player starts, or the page may not use HLS. See the notes below.`);
+      return;
+    }
+
+    setStatus(`Found ${plural(feeds.size, "possible feed")}. Checking each one...`);
+    const checked = await Promise.all([...feeds].map(async ([url, where]) => {
+      const working = await checkFeed(url);
+      return { url: working || url, where, ok: Boolean(working) };
+    }));
+    const unique = [...new Map(checked.map((feed) => [feed.url, feed])).values()];
+    renderResults(unique);
+    const working = unique.filter((feed) => feed.ok).length;
+    setStatus(`Found ${plural(unique.length, "feed")}, ${working} confirmed as a working playlist.`, working ? "ok" : "bad", describeScan(stats));
+  } catch (error) {
+    console.warn(error);
+    setStatus(describeError(error), "bad");
+  } finally {
+    buttonEl.disabled = false;
+    buttonEl.textContent = "Find feeds";
+  }
+});
+</script>
 </body>
 </html>
