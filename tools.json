@@ -64,6 +64,11 @@
     "name": "Treadmill Blackout",
     "description": "Track a speed x incline grid and black out squares as you complete sessions."
   },
+  "webcam-feed-extractor": {
+    "icon": "🔎",
+    "name": "Webcam Feed Extractor",
+    "description": "Paste a webcam page address and pull out the HLS .m3u8 stream URLs hidden in it."
+  },
   "webcam-image-viewer": {
     "icon": "📷",
     "name": "Webcam Image Viewer",
